@@ -1,76 +1,56 @@
 /**
  * sync-goodreads.ts — daily incremental sync of newly-loved books.
  *
- * Checks Aja's Goodreads "read" shelf RSS feed for books she's rated 4 or 5
- * stars that aren't in data/library.json yet, and ADDS them. Designed to run
- * unattended on a schedule (see .github/workflows/goodreads-sync.yml).
+ * Reads Aja's Goodreads "read" shelf for books she's rated 4 or 5 stars that
+ * aren't in data/library.json yet, and ADDS them. Designed to run unattended on
+ * a schedule (see .github/workflows/goodreads-sync.yml).
+ *
+ * Goodreads turned off shelf RSS feeds in late Oct 2026, so this now loads the
+ * shelf page with Aja's logged-in session cookie (GOODREADS_COOKIE). See
+ * scripts/goodreads-shelf.ts. When the cookie expires, the run fails with a
+ * message saying to refresh it.
  *
  * Why a dedicated script instead of `npm run data`:
  *   • `npm run data` also runs build-curation.ts, which RESETS Aja's hand-picked
  *     shelves back to the starter — we must never clobber that on a cron.
- *   • build-library.ts rebuilds from the STATIC goodreads_export.csv plus the
- *     ~100-item RSS window, so any book that ages past that window would silently
- *     disappear. This sync is purely ADDITIVE: it reads the existing library,
+ *   • build-library.ts rebuilds from the STATIC goodreads_export.csv, so any
+ *     book read since that export would silently disappear. This sync is purely ADDITIVE: it reads the existing library,
  *     appends genuinely new 4–5★ books, and never removes or rewrites anything
  *     else. Running it a thousand times is a no-op once nothing new is loved.
  *
  * Output: rewrites data/library.json only when new books were added, and prints
  * a summary. Exit code is always 0 on success (the workflow decides whether to
- * commit by diffing the file); it exits non-zero only on a real error when
- * ALLOW_EMPTY isn't the issue (e.g. no RSS URL configured).
+ * commit by diffing the file); it exits non-zero on a real error (no cookie set,
+ * expired session, or a shelf page it can't parse).
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Book } from "../lib/library";
+import {
+  SessionExpiredError,
+  SHELF_PAGE_SIZE,
+  fetchShelfPage,
+  hasReviewRows,
+  normalizeCookie,
+  parseShelfPage,
+} from "./goodreads-shelf";
+
+// Aja's Goodreads user id (also in .env.example). Override with GOODREADS_USER_ID.
+const DEFAULT_USER_ID = "16162062";
+// Pages of the newest-read-first shelf to check. 100 books per page, so 3 pages
+// covers a long gap between runs. We stop early once a page holds nothing new.
+const MAX_PAGES = 3;
 
 const ROOT = process.cwd();
 const LIB_PATH = join(ROOT, "data", "library.json");
 const REMOVED_PATH = join(ROOT, "data", "removed.json");
-const UA = "trythisbook/1.0 (personal book site; contact aja.t.frost@gmail.com)";
+// Open Library likes a contact in the UA. Set SYNC_CONTACT_EMAIL to include one.
+const CONTACT = process.env.SYNC_CONTACT_EMAIL?.trim();
+const UA = `trythisbook/1.0 (personal book site${CONTACT ? `; contact ${CONTACT}` : ""})`;
 
 // ── tiny helpers ──────────────────────────────────────────────────────────────
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-function stripHtml(s: string): string {
-  return s
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .trim();
-}
-
-// Pull a single tag's text out of an <item> block (handles CDATA), matching the
-// parser build-library.ts already uses against this same feed.
-function tag(block: string, name: string): string | undefined {
-  const m = block.match(
-    new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`, "i")
-  );
-  return m ? m[1].trim() : undefined;
-}
-
-function cleanIsbn(raw?: string): string | undefined {
-  if (!raw) return undefined;
-  const v = raw.replace(/^="?/, "").replace(/"?$/, "").trim();
-  return v && /^\d{9,13}[\dX]?$/.test(v) ? v : undefined;
-}
-
-// Goodreads RSS user_read_at looks like "Wed, 23 Jul 2026 00:00:00 -0700".
-function isoDateRead(raw?: string): string | undefined {
-  if (!raw) return undefined;
-  const t = Date.parse(raw);
-  if (Number.isNaN(t)) return undefined;
-  return new Date(t).toISOString().slice(0, 10);
-}
-
-function intOrUndef(raw?: string): number | undefined {
-  if (!raw) return undefined;
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 // ── Open Library cover lookup (same approach as scripts/fetch-covers.ts) ───────
@@ -105,50 +85,6 @@ async function resolveCover(b: Book): Promise<string | undefined> {
   return b.coverUrl; // fall back to the Goodreads image already on the record
 }
 
-// ── RSS → candidate new books ─────────────────────────────────────────────────
-function parseFeed(xml: string): Book[] {
-  const out: Book[] = [];
-  const items = xml.split(/<item>/i).slice(1);
-  for (const raw of items) {
-    const block = raw.split(/<\/item>/i)[0];
-    const id = tag(block, "book_id");
-    if (!id) continue;
-    const rating = Math.round(Number(tag(block, "user_rating") ?? "0"));
-    if (rating < 4) continue; // ← only books Aja loved
-
-    const title = (tag(block, "title") ?? "").trim();
-    if (!title) continue;
-    const author = (tag(block, "author_name") ?? "").trim();
-    const isbn13 = cleanIsbn(tag(block, "isbn13") ?? tag(block, "isbn"));
-    const review = tag(block, "user_review");
-    const cover =
-      tag(block, "book_large_image_url") ?? tag(block, "book_image_url");
-
-    const book: Book = {
-      id,
-      title,
-      author,
-      myRating: rating,
-      ...(review ? { myReview: stripHtml(review) } : {}),
-      shelves: [],
-      ...(isoDateRead(tag(block, "user_read_at"))
-        ? { dateRead: isoDateRead(tag(block, "user_read_at")) }
-        : {}),
-      ...(intOrUndef(tag(block, "num_pages"))
-        ? { pages: intOrUndef(tag(block, "num_pages")) }
-        : {}),
-      ...(intOrUndef(tag(block, "book_published"))
-        ? { yearPublished: intOrUndef(tag(block, "book_published")) }
-        : {}),
-      ...(isbn13 ? { isbn13 } : {}),
-      ...(cover ? { coverUrl: cover } : {}),
-      goodreadsUrl: `https://www.goodreads.com/book/show/${id}`,
-    };
-    out.push(book);
-  }
-  return out;
-}
-
 function loadRemoved(): { ids: Set<string>; authors: string[] } {
   if (!existsSync(REMOVED_PATH)) return { ids: new Set(), authors: [] };
   try {
@@ -166,14 +102,16 @@ function loadRemoved(): { ids: Set<string>; authors: string[] } {
 }
 
 async function main() {
-  const url = process.env.GOODREADS_RSS_URL;
-  if (!url) {
+  const rawCookie = process.env.GOODREADS_COOKIE;
+  if (!rawCookie?.trim()) {
     console.error(
-      "✗ GOODREADS_RSS_URL is not set — nothing to sync.\n" +
-        "  Set it to Aja's 'read' shelf RSS feed (see .env.example)."
+      "✗ GOODREADS_COOKIE is not set — nothing to sync.\n" +
+        "  Copy the cookie from a logged-in goodreads.com tab (see README)."
     );
     process.exit(1);
   }
+  const cookie = normalizeCookie(rawCookie);
+  const userId = process.env.GOODREADS_USER_ID?.trim() || DEFAULT_USER_ID;
   if (!existsSync(LIB_PATH)) {
     console.error(`✗ ${LIB_PATH} missing — run \`npm run data\` first.`);
     process.exit(1);
@@ -182,29 +120,54 @@ async function main() {
   const library = JSON.parse(readFileSync(LIB_PATH, "utf8")) as Book[];
   const known = new Set(library.map((b) => b.id));
   const removed = loadRemoved();
-
-  console.log(`Library has ${library.length} book(s). Fetching RSS…`);
-  let xml: string;
-  try {
-    const res = await fetch(url, { headers: { "user-agent": UA } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    xml = await res.text();
-  } catch (e) {
-    console.error(`✗ RSS fetch failed (${e}). Leaving library.json untouched.`);
-    process.exit(1);
-  }
-
   const isRemoved = (b: Book) =>
     removed.ids.has(b.id) ||
     removed.authors.some((a) => b.author.toLowerCase().includes(a));
 
-  const candidates = parseFeed(xml);
+  console.log(`Library has ${library.length} book(s). Reading Goodreads shelf…`);
+  const shelf: Book[] = [];
+  try {
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const html = await fetchShelfPage(userId, cookie, page);
+      const books = parseShelfPage(html);
+      if (page === 1 && books.length === 0) {
+        // Signed in but nothing parsed: either an empty shelf or new markup.
+        throw new Error(
+          hasReviewRows(html)
+            ? "shelf page has book rows but none could be parsed — Goodreads may have changed its layout"
+            : "shelf page loaded but contained no books"
+        );
+      }
+      shelf.push(...books);
+      console.log(`  page ${page}: ${books.length} book(s)`);
+      // Newest-read first: once a page has no new loved book, older pages
+      // won't either. (Books under 4★ never go in the library, so skip them.)
+      const anyNew = books.some(
+        (b) => b.myRating >= 4 && !known.has(b.id) && !isRemoved(b)
+      );
+      if (books.length < SHELF_PAGE_SIZE || !anyNew) break;
+      await sleep(1500);
+    }
+  } catch (e) {
+    if (e instanceof SessionExpiredError) {
+      console.error(
+        `✗ Goodreads session expired (${e.message}).\n` +
+          "  Sign in to goodreads.com, copy a fresh cookie, and update the\n" +
+          "  GOODREADS_COOKIE repo secret (see README). library.json untouched."
+      );
+    } else {
+      console.error(`✗ Shelf fetch failed (${e}). Leaving library.json untouched.`);
+    }
+    process.exit(1);
+  }
+
+  const candidates = shelf.filter((b) => b.myRating >= 4); // only books Aja loved
   const fresh = candidates.filter(
     (b) => !known.has(b.id) && !isRemoved(b)
   );
 
   console.log(
-    `RSS: ${candidates.length} book(s) rated 4–5★ in the feed · ${fresh.length} new to the site.`
+    `Shelf: ${candidates.length} book(s) rated 4–5★ in the newest ${shelf.length} · ${fresh.length} new to the site.`
   );
 
   if (fresh.length === 0) {

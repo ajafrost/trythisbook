@@ -57,12 +57,12 @@ npm install
 npm run dev          # http://localhost:3000
 npm run build        # uses committed data
 ```
-Deploy: push `trythisbook/` to a Git repo → import in Vercel → set `ANTHROPIC_API_KEY` (and optional `GOODREADS_RSS_URL`, `CRON_SECRET`) → point trythisbook.com at it.
+Deploy: push `trythisbook/` to a Git repo → import in Vercel → set `ANTHROPIC_API_KEY` (and optional `CRON_SECRET`) → point trythisbook.com at it.
 
 ## Open / possible next items
 - **Copy pass:** shelf names/descriptions, About, and AI-drafted blurbs are flagged for Aja's edit pass.
 - **Real fonts:** swap Fraunces/Hanken → Larken/Matter if purchased.
 - **Genre spot-fixes:** the 690 genre tags are auto-classified; some may be debatable.
-- **Goodreads sync:** a daily GitHub Actions job (`.github/workflows/goodreads-sync.yml` → `npm run sync`) adds newly 4–5★-rated books from the "read" shelf RSS feed and commits `library.json`, so Vercel redeploys with them. Additive only — never touches `curation.json` or removes books. Needs the `GOODREADS_RSS_URL` repo secret + write-enabled workflow permissions (see README).
+- **Goodreads sync:** a daily GitHub Actions job (`.github/workflows/goodreads-sync.yml` → `npm run sync`) adds newly 4–5★-rated books from the "read" shelf and commits `library.json`, so Vercel redeploys with them. Additive only — never touches `curation.json` or removes books. Goodreads killed shelf RSS in Oct 2026, so it reads the logged-in shelf page with the `GOODREADS_COOKIE` repo secret (parser in `scripts/goodreads-shelf.ts`). Needs that secret + write-enabled workflow permissions (see README → "Refreshing the Goodreads cookie").
 - **Not built:** the Top-10-of-the-year scroll page (spec v1.1).
 - **Remaining covers/blurbs:** none missing — the set is complete as of this handoff.

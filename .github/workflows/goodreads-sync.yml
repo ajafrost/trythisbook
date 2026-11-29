@@ -6,8 +6,10 @@ name: Goodreads sync
 # own. If nothing new is loved, the job is a clean no-op (no commit).
 #
 # Setup required (one-time):
-#   • Repo secret GOODREADS_RSS_URL — Aja's "read" shelf RSS feed URL
-#     (Settings → Secrets and variables → Actions → New repository secret).
+#   • Repo secret GOODREADS_COOKIE — the `cookie` header from a logged-in
+#     goodreads.com tab (Goodreads turned off shelf RSS in Oct 2026). It expires
+#     now and then; the run fails saying so. See README → "Refreshing the
+#     Goodreads cookie". (Settings → Secrets and variables → Actions.)
 #   • Settings → Actions → General → Workflow permissions → "Read and write".
 
 on:
@@ -36,7 +38,7 @@ jobs:
 
       - name: Sync newly-loved books from Goodreads
         env:
-          GOODREADS_RSS_URL: ${{ secrets.GOODREADS_RSS_URL }}
+          GOODREADS_COOKIE: ${{ secrets.GOODREADS_COOKIE }}
         run: npm run sync
 
       # Download + compress covers for any new books so they're served locally

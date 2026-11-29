@@ -39,7 +39,7 @@ That's all you need. But if you want to get fancy…
 | Setting | What it turns on |
 |---|---|
 | `ANTHROPIC_API_KEY` | The **Ask** page, where Claude picks a book for you. If you don't add an API key, it'll default to random books you've rated 4 or 5 stars (like Google's "Surprise Me"). |
-| `GOODREADS_RSS_URL` | Auto-adding new 4- and 5-star books once a day. Get it from the RSS icon at the bottom of your Goodreads "read" shelf. |
+| `GOODREADS_COOKIE` | Auto-adding new 4- and 5-star books once a day. It's your logged-in Goodreads session (see below). Set `GOODREADS_USER_ID` too if you're not Aja. |
 | `ADMIN_PASSWORD` + `GITHUB_TOKEN` | A private `/admin` page for editing your reviews from the browser. |
 | `CRON_SECRET` | Protects the `/api/sync` refresh hook. Fine to skip. |
 
@@ -50,7 +50,21 @@ Your books live in two files, both checked in:
 - **`data/library.json`** — built from your CSV. Don't hand-edit it; rerun `npm run data`.
 - **`data/curation.json`** — your shelves and one-line reviews. This one you can edit by hand.
 
-A GitHub Action checks your Goodreads feed once a day and adds any new 4- or 5-star book, then redeploys. It only ever adds; it won't touch your shelves or your reviews.
+A GitHub Action checks your Goodreads "read" shelf once a day and adds any new 4- or 5-star book, then redeploys. It only ever adds; it won't touch your shelves or your reviews.
+
+Goodreads turned off shelf RSS feeds in October 2026, so the Action reads your shelf as you, using your logged-in session cookie. It never sees your password. Automated access isn't allowed by Goodreads' terms, so this is at your own risk. It's one light request a day.
+
+### Refreshing the Goodreads cookie
+
+Do this once to set it up, and again whenever the Action fails with "Goodreads session expired":
+
+1. In Chrome, sign in to goodreads.com and open your **read** shelf.
+2. Open DevTools (⌥⌘I) → **Network** tab, then reload the page.
+3. Click the first request (it starts with your user id), scroll to **Request Headers**, right-click the `cookie` value → **Copy value**.
+4. On GitHub: repo **Settings → Secrets and variables → Actions → `GOODREADS_COOKIE`** → update it with what you copied. (For local runs, put it in `.env.local` as `GOODREADS_COOKIE=...`.)
+5. Re-run the "Goodreads sync" workflow from the **Actions** tab to check it.
+
+Signing out of Goodreads in that browser ends the session, so the cookie stops working. Close the tab instead.
 
 ## Deploy
 
