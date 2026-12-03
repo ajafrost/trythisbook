@@ -1,5 +1,44 @@
 [
   {
+    "id": "246596433",
+    "title": "Luna, Phoenix, Queen",
+    "author": "Julie Orringer",
+    "myRating": 4,
+    "shelves": [],
+    "dateRead": "2026-11-18",
+    "pages": 288,
+    "yearPublished": 2026,
+    "isbn13": "9798217207886",
+    "coverUrl": "/covers/246596433.jpg",
+    "goodreadsUrl": "https://www.goodreads.com/book/show/246596433"
+  },
+  {
+    "id": "16328",
+    "title": "The Murder of Roger Ackroyd (Hercule Poirot, #4)",
+    "author": "Agatha Christie",
+    "myRating": 4,
+    "shelves": [],
+    "dateRead": "2026-11-15",
+    "pages": 288,
+    "yearPublished": 1926,
+    "isbn13": "9781579126278",
+    "coverUrl": "/covers/16328.jpg",
+    "goodreadsUrl": "https://www.goodreads.com/book/show/16328"
+  },
+  {
+    "id": "239704041",
+    "title": "The Palm House",
+    "author": "Gwendoline Riley",
+    "myRating": 4,
+    "shelves": [],
+    "dateRead": "2026-11-01",
+    "pages": 211,
+    "yearPublished": 2026,
+    "isbn13": "9781035021048",
+    "coverUrl": "/covers/239704041.jpg",
+    "goodreadsUrl": "https://www.goodreads.com/book/show/239704041"
+  },
+  {
     "id": "241344658",
     "title": "Bad Words",
     "author": "Rioghnach Robinson",
