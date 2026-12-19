@@ -63,6 +63,6 @@ Deploy: push `trythisbook/` to a Git repo → import in Vercel → set `ANTHROPI
 - **Copy pass:** shelf names/descriptions, About, and AI-drafted blurbs are flagged for Aja's edit pass.
 - **Real fonts:** swap Fraunces/Hanken → Larken/Matter if purchased.
 - **Genre spot-fixes:** the 690 genre tags are auto-classified; some may be debatable.
-- **Goodreads sync:** a daily GitHub Actions job (`.github/workflows/goodreads-sync.yml` → `npm run sync`) adds newly 4–5★-rated books from the "read" shelf and commits `library.json`, so Vercel redeploys with them. Additive only — never touches `curation.json` or removes books. Goodreads killed shelf RSS in Oct 2026, so it reads the logged-in shelf page with the `GOODREADS_COOKIE` repo secret (parser in `scripts/goodreads-shelf.ts`). Needs that secret + write-enabled workflow permissions (see README → "Refreshing the Goodreads cookie").
+- **Adding books:** Aja clicks a "Send to TryThisBook" bookmark on her Goodreads "read" shelf. It opens `/admin/import` with the 4–5★ rows in the URL fragment; she confirms, and `/api/admin/add-books` commits them to `library.json` (additive only). That push runs `.github/workflows/new-books.yml`, which localizes covers and drafts blurbs. Logic is in `lib/goodreadsImport.ts`. There is no unattended sync: Goodreads killed shelf RSS in Oct 2026 and bot-checks shelf pages since Dec 2026.
 - **Not built:** the Top-10-of-the-year scroll page (spec v1.1).
 - **Remaining covers/blurbs:** none missing — the set is complete as of this handoff.
