@@ -39,8 +39,8 @@ That's all you need. But if you want to get fancy…
 | Setting | What it turns on |
 |---|---|
 | `ANTHROPIC_API_KEY` | The **Ask** page, where Claude picks a book for you. If you don't add an API key, it'll default to random books you've rated 4 or 5 stars (like Google's "Surprise Me"). |
-| `GOODREADS_COOKIE` | Auto-adding new 4- and 5-star books once a day. It's your logged-in Goodreads session (see below). Set `GOODREADS_USER_ID` too if you're not Aja. |
-| `ADMIN_PASSWORD` + `GITHUB_TOKEN` | A private `/admin` page for editing your reviews from the browser. |
+| `GOODREADS_USER_ID` | Points the "Send to TryThisBook" bookmark at your own shelf (see below). Set it if you're not Aja. |
+| `ADMIN_PASSWORD` + `GITHUB_TOKEN` | A private `/admin` page for editing your reviews and adding new books from the browser. |
 | `CRON_SECRET` | Protects the `/api/sync` refresh hook. Fine to skip. |
 
 ## How it stays up-to-date
@@ -50,25 +50,19 @@ Your books live in two files, both checked in:
 - **`data/library.json`** — built from your CSV. Don't hand-edit it; rerun `npm run data`.
 - **`data/curation.json`** — your shelves and one-line reviews. This one you can edit by hand.
 
-A GitHub Action checks your Goodreads "read" shelf once a day and adds any new 4- or 5-star book, then redeploys. It only ever adds; it won't touch your shelves or your reviews.
+To add new books, use the **Send to TryThisBook** bookmark:
 
-Goodreads turned off shelf RSS feeds in October 2026, so the Action reads your shelf as you, using your logged-in session cookie. It never sees your password. Automated access isn't allowed by Goodreads' terms, so this is at your own risk. It's one light request a day.
+1. Go to `/admin/import` and drag the button to your bookmarks bar. You only do this once.
+2. After rating books on Goodreads, open your **read** shelf and click the bookmark. (Clicked anywhere else, it takes you to the shelf first.)
+3. Check the new 4- and 5-star books it found and click **Add**.
 
-### Refreshing the Goodreads cookie
+The site redeploys, then a GitHub Action adds covers and drafts blurbs for you to review. It only ever adds; it won't touch your shelves or your reviews.
 
-Do this once to set it up, and again whenever the Action fails with "Goodreads session expired":
-
-1. In Chrome, sign in to goodreads.com and open your **read** shelf.
-2. Open DevTools (⌥⌘I) → **Network** tab, then reload the page.
-3. Click the first request (it starts with your user id), scroll to **Request Headers**, right-click the `cookie` value → **Copy value**.
-4. On GitHub: repo **Settings → Secrets and variables → Actions → `GOODREADS_COOKIE`** → update it with what you copied. (For local runs, put it in `.env.local` as `GOODREADS_COOKIE=...`.)
-5. Re-run the "Goodreads sync" workflow from the **Actions** tab to check it.
-
-Signing out of Goodreads in that browser ends the session, so the cookie stops working. Close the tab instead.
+Why a bookmark? Goodreads turned off shelf RSS feeds in October 2026, then put a bot check on shelf pages that December. The bookmark only reads the page you already have open, up to the 100 most recently read books.
 
 ## Deploy
 
-Built for [Vercel](https://vercel.com): import the repo, add any optional settings, point your domain at it. Every push to `main` (including the daily auto-add) redeploys on its own.
+Built for [Vercel](https://vercel.com): import the repo, add any optional settings, point your domain at it. Every push to `main` (including books you add) redeploys on its own.
 
 ## Built with
 

@@ -18,6 +18,12 @@ export default function AdminLogin() {
       body: JSON.stringify({ password }),
     });
     if (res.ok) {
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next === "/admin/import") {
+        // Keep the #books=… fragment the Goodreads bookmark sent.
+        window.location.replace(next + window.location.hash);
+        return;
+      }
       router.replace("/admin");
       router.refresh();
     } else {

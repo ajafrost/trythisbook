@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export type EditorBook = {
@@ -49,12 +50,14 @@ export default function AdminEditor({ books }: { books: EditorBook[] }) {
         <h1 className="font-serif text-3xl font-semibold text-ink">
           Blurb editor
         </h1>
-        <button
-          onClick={logout}
-          className="font-mono text-xs uppercase tracking-wider text-ink-faint hover:text-signal"
-        >
-          Log out
-        </button>
+        <div className="flex gap-4 font-mono text-xs uppercase tracking-wider text-ink-faint">
+          <Link href="/admin/import" className="hover:text-signal">
+            Add from Goodreads
+          </Link>
+          <button onClick={logout} className="uppercase tracking-wider hover:text-signal">
+            Log out
+          </button>
+        </div>
       </div>
       <p className="mt-1 font-mono text-sm text-ink-soft">
         {books.length} books

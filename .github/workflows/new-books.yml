@@ -1,0 +1,60 @@
+name: New book covers and blurbs
+
+# When books are added from /admin/import (the Goodreads bookmark), fetch their
+# covers and draft blurbs, then commit those. The bot's own push doesn't
+# re-trigger this: GitHub ignores pushes made with the built-in token.
+#
+# Setup: Settings → Actions → General → Workflow permissions → "Read and write".
+
+on:
+  push:
+    branches: [main]
+    paths: [data/library.json]
+  workflow_dispatch: {} # allow a manual run from the Actions tab
+
+concurrency:
+  group: new-books
+  cancel-in-progress: false
+
+jobs:
+  finish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to push covers and blurbs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main # the latest, in case this run waited behind another
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # Download + compress covers for any new books so they're served locally
+      # (fast, same-origin, prioritizable) instead of from Goodreads.
+      - name: Localize covers for new books
+        run: npm run covers:localize
+
+      # Draft a short blurb (in Aja's voice, flagged needsReview) for any new
+      # book with no Goodreads review to fall back on, so it doesn't render
+      # blank. Soft no-op if ANTHROPIC_API_KEY isn't set as a repo secret.
+      - name: Draft blurbs for new books
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: npm run blurbs:generate
+
+      - name: Commit & push if anything changed
+        run: |
+          git add data/library.json data/curation.json public/covers
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git config user.name "trythisbook[bot]"
+          git config user.email "actions@github.com"
+          git commit -m "Add covers and draft blurbs for new books"
+          git pull --rebase origin main # in case /admin saved something meanwhile
+          git push
